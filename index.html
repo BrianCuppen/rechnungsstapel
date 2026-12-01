@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rechnungsstapel</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="E-Rechnungen (XRechnung, ZUGFeRD) im Stapel lesen, prüfen und als Excel-Liste exportieren. Läuft komplett im Browser, nichts wird hochgeladen.">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+html{-webkit-text-size-adjust:100%}
+/* VOICE work: a money tool for small German businesses, sober and exact
+   IDEA a Leitz binder of incoming invoices turned into one clean ledger page
+   PICTURE the live ledger table of dropped invoices, plus the selected invoice drawn as a paper sheet
+   COLOUR white ground, ink #121212, red #e3120b for action and totals, slate #2e6f8e support, pale #e3ecf0 panels
+   TYPE Source Serif 4 display + Inter text
+   LAYOUT laptop: title + drop zone across the top, ledger left and paper sheet right; phone: title, drop zone, ledger, sheet */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef0);--mute:light-dark(#555c61,#9fb0b8);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#7fc0dc);--panel:light-dark(#e3ecf0,#18262d);--rule:light-dark(#d3dadd,#2a3a42);--paper:light-dark(#fff,#16232a);--ok:light-dark(#1d7a46,#6fd19a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px)}
+h2{font-size:clamp(26px,3vw,36px);margin-bottom:16px}
+h3{font-size:20px;margin-bottom:6px}
+a{color:var(--slate)}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-block:14px;border-bottom:1px solid var(--rule)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;text-decoration:none;color:var(--ink)}
+.tab{width:14px;height:22px;background:var(--red);border-radius:2px}
+nav .links{display:flex;gap:20px;flex-wrap:wrap;font-size:15px}
+nav .links a{color:var(--ink);text-decoration:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--panel)}
+.btn:focus-visible,.drop:focus-visible,tr:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff}
+.btn.primary:hover{filter:brightness(.92)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:end}
+.lede{font-size:18px;color:var(--mute);max-width:36em;margin:14px 0 0}
+.drop{display:block;border:2px dashed var(--slate);border-radius:10px;padding:22px;background:var(--panel);text-align:center;cursor:pointer;transition:background .15s}
+.drop.over{background:color-mix(in srgb,var(--slate) 18%,var(--panel))}
+.drop strong{display:block;font-size:18px;margin-bottom:4px}
+.drop small{color:var(--mute);font-size:14px}
+.trust{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-top:10px;justify-content:center}
+.trust span::before{content:"✓ ";color:var(--ok);font-weight:700}
+.tool{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:24px;margin-top:28px;align-items:start}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px}
+.bar .note{font-size:14px;color:var(--mute)}
+.bar .acts{display:flex;gap:8px;flex-wrap:wrap}
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink);padding:10px 8px;white-space:nowrap}
+td{padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--panel)}
+tbody tr.sel{background:color-mix(in srgb,var(--slate) 14%,var(--bg))}
+tfoot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
+.sup{font-weight:600}
+.sub{display:block;color:var(--mute);font-size:13px}
+.fmt{display:inline-block;font-size:12px;padding:1px 6px;border-radius:4px;background:var(--panel);color:var(--slate);font-weight:600;white-space:nowrap}
+.due{color:var(--red);font-weight:600}
+.err td{color:var(--red)}
+.sheet{background:var(--paper);border:1px solid var(--rule);border-top:6px solid var(--slate);border-radius:4px;padding:22px;box-shadow:0 1px 0 var(--rule),0 6px 0 -3px var(--paper),0 6px 0 -2px var(--rule),0 12px 0 -6px var(--paper),0 12px 0 -5px var(--rule);position:sticky;top:12px}
+.sheet .row{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.sheet .row .fmt{align-self:flex-start}
+.sheet .from{font-size:13px;color:var(--mute)}
+.sheet h3{font-size:24px;margin-top:14px}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:8px 16px;font-size:14px;margin:14px 0}
+.meta b{display:block;font-weight:600;color:var(--mute);font-size:13px}
+.lines td{font-size:14px;padding:7px 4px}
+.lines th{padding:6px 4px;font-size:13px}
+.sum{margin-top:10px;font-size:15px}
+.sum div{display:flex;justify-content:space-between;padding:3px 0;font-variant-numeric:tabular-nums}
+.sum .g{font-weight:700;font-size:19px;border-top:2px solid var(--ink);margin-top:6px;padding-top:8px}
+.pay{margin-top:14px;padding:12px;background:var(--panel);border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.empty{color:var(--mute);font-size:15px;padding:24px;text-align:center}
+.banner{margin:10px 0;padding:12px 14px;border-left:4px solid var(--red);background:var(--panel);font-size:15px;border-radius:0 6px 6px 0}
+.banner[hidden]{display:none}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.step{border-top:2px solid var(--ink);padding-top:14px}
+.step p,.feat p{margin:0;color:var(--mute)}
+.alt{background:var(--panel)}
+.feats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px}
+.prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;max-width:860px}
+.price{background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:24px;display:flex;flex-direction:column;gap:12px}
+.price.pro{border:2px solid var(--red)}
+.price .amt{font-family:"Source Serif 4",serif;font-size:44px;font-weight:700;line-height:1}
+.price .amt small{font:500 15px Inter,sans-serif;color:var(--mute)}
+.price ul{margin:0;padding-left:20px}
+.price li{margin:4px 0}
+.lic{display:flex;gap:8px;flex-wrap:wrap}
+.lic input{flex:1 1 12em;min-height:44px;font:16px Inter,sans-serif;padding:0 12px;border:1px solid var(--mute);border-radius:6px;background:var(--paper);color:var(--ink)}
+.licmsg{font-size:14px;min-height:1.4em}
+details{border-bottom:1px solid var(--rule);padding:14px 0}
+summary{font-weight:600;cursor:pointer;font-size:17px}
+details p{color:var(--mute);margin:10px 0 0}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--mute)}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+@media(max-width:1060px){.tool{grid-template-columns:minmax(0,1fr)}.sheet{position:static}}
+@media(max-width:760px){.head{grid-template-columns:minmax(0,1fr)}.steps,.feats,.prices{grid-template-columns:minmax(0,1fr)}nav .links{display:none}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.hide-s{display:none}}
+@media print{nav,.head,.bar,.banner,.after,footer,.scroll{display:none!important}.tool{display:block}.sheet{box-shadow:none;border:0;position:static;page-break-after:always}body{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+<div class="band" style="padding-block:0">
+  <nav class="wrap">
+    <a class="logo" href="#top"><span class="tab"></span>Rechnungsstapel</a>
+    <div class="links"><a href="#so-gehts">So geht's</a><a href="#preise">Preise</a><a href="#faq">FAQ</a></div>
+    <a class="btn primary" href="#preise">Pro für 19 €</a>
+  </nav>
+</div>
+
+<main id="top">
+<section class="band">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>Alle E-Rechnungen des Monats auf einen Blick</h1>
+        <p class="lede">XRechnung- und ZUGFeRD-Dateien reinziehen, sofort lesbar sehen und als Excel-Liste für Steuerberater oder Buchhaltung exportieren. Ohne Konto, ohne Abo, ohne Upload.</p>
+      </div>
+      <div>
+        <label class="drop" id="drop" tabindex="0">
+          <strong>Dateien hier ablegen oder klicken</strong>
+          <small>.xml (XRechnung UBL/CII) und .pdf (ZUGFeRD / Factur-X), beliebig viele</small>
+          <input type="file" id="file" multiple accept=".xml,.pdf,application/xml,text/xml,application/pdf" hidden>
+        </label>
+        <div class="trust"><span>Bleibt auf deinem Rechner</span><span>XRechnung 2.x / 3.x</span><span>ZUGFeRD 2.x</span></div>
+      </div>
+    </div>
+
+    <div class="tool">
+      <div>
+        <div class="bar">
+          <span class="note" id="note"></span>
+          <div class="acts">
+            <button class="btn" id="csv">Excel-Liste (CSV)</button>
+            <button class="btn" id="copy">Tabelle kopieren</button>
+            <button class="btn" id="printall">Alle drucken</button>
+            <button class="btn" id="clear">Leeren</button>
+          </div>
+        </div>
+        <div class="banner" id="banner" hidden></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Lieferant</th><th class="hide-s">Datum</th><th class="hide-s">Fällig</th><th class="n hide-s">Netto</th><th class="n hide-s">USt</th><th class="n">Brutto</th></tr></thead>
+            <tbody id="rows"></tbody>
+            <tfoot id="foot"></tfoot>
+          </table>
+        </div>
+      </div>
+      <article class="sheet" id="sheet" aria-live="polite"><p class="empty">Rechnung in der Liste anklicken, um sie hier lesbar anzuzeigen.</p></article>
+    </div>
+  </div>
+</section>
+
+<div class="after">
+<section class="band alt" id="so-gehts">
+  <div class="wrap">
+    <h2>Seit 2025 kommen Rechnungen als XML. Lesen kann die kaum jemand.</h2>
+    <p class="lede" style="margin:0 0 28px">Jedes Unternehmen in Deutschland muss seit dem 1.1.2025 E-Rechnungen empfangen können. Eine XRechnung ist eine XML-Datei: im Mailprogramm ein Haufen Code. Rechnungsstapel macht daraus in einer Sekunde eine lesbare Rechnung und eine saubere Monatsliste.</p>
+    <div class="steps">
+      <div class="step"><h3>1. Reinziehen</h3><p>Alle XML- und ZUGFeRD-PDF-Anhänge des Monats auf einmal ablegen. Auch Gutschriften.</p></div>
+      <div class="step"><h3>2. Prüfen</h3><p>Lieferant, Rechnungsnummer, Netto, Steuer, Brutto, Fälligkeit und IBAN stehen in einer Tabelle. Ein Klick zeigt alle Positionen.</p></div>
+      <div class="step"><h3>3. Weitergeben</h3><p>Als CSV für Excel oder den Steuerberater exportieren oder alle Rechnungen als PDF drucken.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap feats">
+    <div class="feat"><h3>Nichts verlässt deinen Rechner</h3><p>Die Dateien werden im Browser gelesen. Kein Server sieht deine Rechnungen, Lieferanten oder IBANs. Das ist der Unterschied zu Online-Konvertern.</p></div>
+    <div class="feat"><h3>Kein Abo, kein Konto</h3><p>Buchhaltungssoftware kostet 10 bis 20 € im Monat. Wer nur Rechnungen lesen und weitergeben muss, zahlt hier einmal.</p></div>
+    <div class="feat"><h3>Alle gängigen Formate</h3><p>XRechnung in UBL und UN/CEFACT CII, ZUGFeRD 2.x und Factur-X als PDF mit eingebetteter XML, Rechnungen und Gutschriften.</p></div>
+    <div class="feat"><h3>Gemacht für den Monatsabschluss</h3><p>Summen nach Netto, Steuer und Brutto, Fälligkeiten markiert, CSV mit deutschem Zahlenformat, das Excel direkt öffnet.</p></div>
+  </div>
+</section>
+
+<section class="band alt" id="preise">
+  <div class="wrap">
+    <h2>Einmal zahlen, für immer nutzen</h2>
+    <div class="prices">
+      <div class="price">
+        <h3>Kostenlos</h3>
+        <div class="amt">0 €</div>
+        <ul><li>Bis zu 5 Rechnungen gleichzeitig</li><li>Lesbare Ansicht mit allen Positionen</li><li>Einzelne Rechnung drucken</li></ul>
+      </div>
+      <div class="price pro">
+        <h3>Pro</h3>
+        <div class="amt">19 € <small>einmalig, inkl. Updates</small></div>
+        <ul><li>Unbegrenzt viele Rechnungen im Stapel</li><li>Excel-Liste (CSV) und Tabelle kopieren</li><li>Alle Rechnungen auf einmal drucken oder als PDF speichern</li></ul>
+        <a class="btn primary" id="buy" href="#kaufen">Pro kaufen</a>
+        <div class="lic"><input id="key" placeholder="Lizenzschlüssel, z. B. RS-AB12-CD34-…" autocomplete="off" aria-label="Lizenzschlüssel"><button class="btn" id="activate">Aktivieren</button></div>
+        <div class="licmsg" id="licmsg"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="faq">
+  <div class="wrap" style="max-width:860px;margin:0">
+    <h2>Häufige Fragen</h2>
+    <details><summary>Muss ich E-Rechnungen wirklich empfangen können?</summary><p>Ja. Seit dem 1. Januar 2025 muss jedes Unternehmen in Deutschland E-Rechnungen von anderen Unternehmen annehmen können, auch Kleinunternehmer. Ab 2027 bzw. 2028 müssen die meisten Unternehmen sie auch selbst ausstellen.</p></details>
+    <details><summary>Werden meine Rechnungen irgendwo hochgeladen?</summary><p>Nein. Die Seite liest die Dateien mit JavaScript direkt in deinem Browser. Du kannst das prüfen, indem du nach dem Laden die Internetverbindung trennst: Es funktioniert weiter.</p></details>
+    <details><summary>Ersetzt das meine Buchhaltung oder Archivierung?</summary><p>Nein. Rechnungsstapel ist ein Lese- und Exportwerkzeug. Die Original-XML musst du weiterhin GoBD-konform aufbewahren. Wir prüfen auch nicht, ob eine Rechnung formal alle Pflichtangaben erfüllt.</p></details>
+    <details><summary>Welche Formate gehen nicht?</summary><p>Reine Bild- oder PDF-Rechnungen ohne eingebettete XML enthalten keine maschinenlesbaren Daten und werden als Fehler angezeigt. Verschlüsselte PDFs werden ebenfalls nicht gelesen.</p></details>
+    <details><summary>Wie bekomme ich meinen Lizenzschlüssel?</summary><p>Direkt nach dem Kauf per E-Mail. Schlüssel eingeben, aktivieren, fertig. Er bleibt in diesem Browser gespeichert.</p></details>
+  </div>
+</section>
+</div>
+</main>
+
+<footer class="band" style="padding-block:24px">
+  <div class="wrap">
+    <span>Rechnungsstapel · E-Rechnungen lesen ohne Upload</span>
+    <span><a href="impressum.html">Impressum</a> · <a href="datenschutz.html">Datenschutz</a></span>
+  </div>
+</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const FREE=5;
+const eur=(n,c='EUR')=>{if(n==null||isNaN(n))return'–';try{return new Intl.NumberFormat('de-DE',{style:'currency',currency:c||'EUR'}).format(n)}catch(e){return n.toFixed(2)+' '+c}};
+const dDE=s=>{if(!s)return'';const m=String(s).match(/^(\d{4})-?(\d{2})-?(\d{2})/);return m?`${m[3]}.${m[2]}.${m[1]}`:s};
+const iso=s=>{const m=String(s||'').match(/^(\d{4})-?(\d{2})-?(\d{2})/);return m?`${m[1]}-${m[2]}-${m[3]}`:''};
+const UNITS={C62:'Stk',H87:'Stk',XPP:'Stk',EA:'Stk',HUR:'Std',DAY:'Tag',MON:'Monat',KGM:'kg',MTR:'m',LTR:'l',LS:'pauschal',KWH:'kWh',MIN:'Min',WEE:'Woche',ANN:'Jahr',SET:'Set',MTK:'m²'};
+
+/* namespace-agnostic helpers */
+const kids=(el,n)=>el?[...el.children].filter(c=>c.localName===n):[];
+const at=(el,path)=>{let cur=el;for(const p of path.split('/')){cur=kids(cur,p)[0];if(!cur)return null}return cur};
+const tx=(el,path)=>{const e=path?at(el,path):el;return e?e.textContent.trim():''};
+const num=(el,path)=>{const t=tx(el,path);return t===''?null:parseFloat(t)};
+
+function parseCII(root){
+  const doc=at(root,'ExchangedDocument'),tr=at(root,'SupplyChainTradeTransaction');
+  const ag=at(tr,'ApplicableHeaderTradeAgreement'),st=at(tr,'ApplicableHeaderTradeSettlement');
+  const ms=at(st,'SpecifiedTradeSettlementHeaderMonetarySummation');
+  const cur=tx(st,'InvoiceCurrencyCode')||'EUR';
+  const taxT=kids(ms,'TaxTotalAmount');const tax=taxT.find(t=>!t.getAttribute('currencyID')||t.getAttribute('currencyID')===cur)||taxT[0];
+  const party=p=>{const e=at(ag,p);if(!e)return{};const a=at(e,'PostalTradeAddress');return{name:tx(e,'Name'),vat:kids(e,'SpecifiedTaxRegistration').map(r=>tx(r,'ID')).join(', '),addr:a?[tx(a,'LineOne'),[tx(a,'PostcodeCode'),tx(a,'CityName')].join(' ').trim(),tx(a,'CountryID')].filter(Boolean).join(', '):''}};
+  const pm=kids(st,'SpecifiedTradeSettlementPaymentMeans')[0];
+  const terms=kids(st,'SpecifiedTradePaymentTerms')[0];
+  const type=tx(doc,'TypeCode');
+  const lines=kids(tr,'IncludedSupplyChainTradeLineItem').map(li=>{const q=at(li,'SpecifiedLineTradeDelivery/BilledQuantity');return{name:tx(li,'SpecifiedTradeProduct/Name'),qty:q?parseFloat(q.textContent):null,unit:q?q.getAttribute('unitCode'):'',price:num(li,'SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount'),rate:num(li,'SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent'),total:num(li,'SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount')}});
+  return{format:'CII',no:tx(doc,'ID'),type,credit:type==='381',date:iso(tx(doc,'IssueDateTime/DateTimeString')),due:iso(tx(terms,'DueDateDateTime/DateTimeString')),terms:tx(terms,'Description'),cur,seller:party('SellerTradeParty'),buyer:party('BuyerTradeParty'),ref:tx(ag,'BuyerReference'),net:num(ms,'TaxBasisTotalAmount'),tax:tax?parseFloat(tax.textContent):null,gross:num(ms,'GrandTotalAmount'),payable:num(ms,'DuePayableAmount'),iban:tx(pm,'PayeePartyCreditorFinancialAccount/IBANID'),bic:tx(pm,'PayeeSpecifiedCreditorFinancialInstitution/BICID'),lines}
+}
+function parseUBL(root){
+  const credit=root.localName==='CreditNote',L=credit?'CreditNoteLine':'InvoiceLine',Q=credit?'CreditedQuantity':'InvoicedQuantity';
+  const party=p=>{const e=at(root,p+'/Party');if(!e)return{};const a=at(e,'PostalAddress');return{name:tx(e,'PartyLegalEntity/RegistrationName')||tx(e,'PartyName/Name'),vat:kids(e,'PartyTaxScheme').map(r=>tx(r,'CompanyID')).join(', '),addr:a?[tx(a,'StreetName'),[tx(a,'PostalZone'),tx(a,'CityName')].join(' ').trim(),tx(a,'Country/IdentificationCode')].filter(Boolean).join(', '):''}};
+  const mt=at(root,'LegalMonetaryTotal'),cur=tx(root,'DocumentCurrencyCode')||'EUR';
+  const tt=kids(root,'TaxTotal').find(t=>{const a=at(t,'TaxAmount');return a&&(a.getAttribute('currencyID')||cur)===cur});
+  const pm=kids(root,'PaymentMeans')[0];
+  const lines=kids(root,L).map(li=>{const q=at(li,Q);return{name:tx(li,'Item/Name'),qty:q?parseFloat(q.textContent):null,unit:q?q.getAttribute('unitCode'):'',price:num(li,'Price/PriceAmount'),rate:num(li,'Item/ClassifiedTaxCategory/Percent'),total:num(li,'LineExtensionAmount')}});
+  return{format:'UBL',no:tx(root,'ID'),type:tx(root,credit?'CreditNoteTypeCode':'InvoiceTypeCode'),credit,date:iso(tx(root,'IssueDate')),due:iso(tx(root,'DueDate')||tx(root,'PaymentMeans/PaymentDueDate')),terms:tx(root,'PaymentTerms/Note'),cur,seller:party('AccountingSupplierParty'),buyer:party('AccountingCustomerParty'),ref:tx(root,'BuyerReference'),net:num(mt,'TaxExclusiveAmount'),tax:tt?num(tt,'TaxAmount'):null,gross:num(mt,'TaxInclusiveAmount'),payable:num(mt,'PayableAmount'),iban:tx(pm,'PayeeFinancialAccount/ID'),bic:tx(pm,'PayeeFinancialAccount/FinancialInstitutionBranch/ID'),lines}
+}
+function parseXML(text){
+  const d=new DOMParser().parseFromString(text,'application/xml');
+  if(d.getElementsByTagName('parsererror').length)throw new Error('Keine gültige XML-Datei');
+  const r=d.documentElement;
+  if(r.localName==='CrossIndustryInvoice')return parseCII(r);
+  if(r.localName==='Invoice'||r.localName==='CreditNote')return parseUBL(r);
+  throw new Error('Kein XRechnung/ZUGFeRD-Format ('+r.localName+')');
+}
+
+/* ZUGFeRD/Factur-X: scan PDF streams, inflate, find the embedded CII XML */
+async function inflate(bytes){
+  for(const f of ['deflate','deflate-raw']){
+    const out=[];let len=0;
+    try{const rd=new Blob([bytes]).stream().pipeThrough(new DecompressionStream(f)).getReader();for(;;){const {done,value}=await rd.read();if(done)break;out.push(value);len+=value.length}}catch(e){}
+    if(len){const r=new Uint8Array(len);let o=0;for(const c of out){r.set(c,o);o+=c.length}return r}
+  }
+  return null;
+}
+async function xmlFromPDF(buf){
+  const u=new Uint8Array(buf),s=new TextDecoder('latin1').decode(u);
+  if(/\/Encrypt\s/.test(s))throw new Error('PDF ist verschlüsselt');
+  const re=/stream\r?\n/g;let m;const dec=new TextDecoder('utf-8');
+  while((m=re.exec(s))){
+    if(s.slice(m.index-3,m.index)==='end')continue;
+    const start=m.index+m[0].length,end=s.indexOf('endstream',start);if(end<0)break;
+    const dict=s.slice(Math.max(0,s.lastIndexOf(' obj',m.index)),m.index);
+    let data=u.subarray(start,end);
+    if(/FlateDecode/.test(dict)){const raw=data;data=await inflate(raw);if(!data)data=raw}
+    const head=dec.decode(data.subarray(0,4000));
+    if(/CrossIndustryInvoice|urn:oasis:names:specification:ubl/.test(head)){
+      let t=dec.decode(data);const i=t.indexOf('<');t=t.slice(i,t.lastIndexOf('>')+1);
+      const r=parseXML(t);r.format='ZUGFeRD';return r;
+    }
+    re.lastIndex=end;
+  }
+  throw new Error('PDF enthält keine E-Rechnung (keine eingebettete XML)');
+}
+
+/* state */
+let items=[],sel=-1,pro=false,sample=true;
+try{pro=localStorage.getItem('rs-pro')==='1'}catch(e){}
+
+function totals(){const t={net:0,tax:0,gross:0};items.filter(i=>!i.err).forEach(i=>{const k=i.credit?-1:1;t.net+=k*(i.net||0);t.tax+=k*(i.tax||0);t.gross+=k*(i.gross||0)});return t}
+function render(){
+  const ok=items.filter(i=>!i.err),today=new Date().toISOString().slice(0,10);
+  $('#rows').innerHTML=items.length?items.map((i,n)=>i.err?`<tr class="err"><td colspan="6"><span class="sup">${esc(i.file)}</span><span class="sub">${esc(i.err)}</span></td></tr>`:
+    `<tr tabindex="0" data-n="${n}" class="${n===sel?'sel':''}"><td><span class="sup">${esc(i.seller.name||'Unbekannt')}</span><span class="sub">${i.credit?'Gutschrift ':'Nr. '}${esc(i.no)} <span class="fmt">${esc(i.format)}</span></span></td><td class="hide-s">${esc(dDE(i.date))}</td><td class="hide-s ${i.due&&i.due<today&&!i.credit?'due':''}">${esc(dDE(i.due))||'–'}</td><td class="n hide-s">${eur(i.credit?-i.net:i.net,i.cur)}</td><td class="n hide-s">${eur(i.credit?-i.tax:i.tax,i.cur)}</td><td class="n"><b>${eur(i.credit?-i.gross:i.gross,i.cur)}</b></td></tr>`).join(''):`<tr><td colspan="6" class="empty">Noch keine Rechnungen. Dateien oben ablegen.</td></tr>`;
+  const t=totals();
+  $('#foot').innerHTML=ok.length?`<tr><td>Summe (${ok.length})</td><td class="hide-s"></td><td class="hide-s"></td><td class="n hide-s">${eur(t.net)}</td><td class="n hide-s">${eur(t.tax)}</td><td class="n">${eur(t.gross)}</td></tr>`:'';
+  $('#note').textContent=sample?'Beispieldaten (fiktiv). Rot = überfällig. Eigene Dateien ersetzen die Beispiele.':`${ok.length} Rechnung${ok.length===1?'':'en'} gelesen${items.length>ok.length?`, ${items.length-ok.length} Fehler`:''}`+(pro?' · Pro aktiv':'');
+  ['#csv','#copy','#printall'].forEach(b=>$(b).title=pro||sample?'':'Pro-Funktion');
+  renderSheet();
+}
+function renderSheet(){
+  const i=items[sel];
+  if(!i||i.err){$('#sheet').innerHTML='<p class="empty">Rechnung in der Liste anklicken, um sie hier lesbar anzuzeigen.</p>';return}
+  $('#sheet').innerHTML=sheetHTML(i);
+}
+function sheetHTML(i){
+  const c=i.cur;
+  return `<div class="row"><div class="from"><b style="color:var(--ink)">${esc(i.seller.name)}</b><br>${esc(i.seller.addr)}${i.seller.vat?'<br>USt-IdNr. '+esc(i.seller.vat):''}</div><span class="fmt">${esc(i.format)}</span></div>
+  <h3>${i.credit?'Gutschrift':'Rechnung'} ${esc(i.no)}</h3>
+  <div class="meta"><div><b>An</b>${esc(i.buyer.name||'–')}</div><div><b>Datum</b>${esc(dDE(i.date))||'–'}</div><div><b>Fällig</b>${esc(dDE(i.due))||'–'}</div>${i.ref?`<div><b>Leitweg-ID / Referenz</b>${esc(i.ref)}</div>`:''}</div>
+  <div style="overflow-x:auto"><table class="lines"><thead><tr><th>Position</th><th class="n">Menge</th><th class="n">Einzel</th><th class="n">USt</th><th class="n">Betrag</th></tr></thead><tbody>${i.lines.map(l=>`<tr><td>${esc(l.name)}</td><td class="n">${l.qty==null?'':esc(l.qty.toLocaleString('de-DE'))+' '+esc(UNITS[l.unit]||l.unit||'')}</td><td class="n">${eur(l.price,c)}</td><td class="n">${l.rate==null?'':esc(l.rate)+' %'}</td><td class="n">${eur(l.total,c)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="sum"><div><span>Netto</span><span>${eur(i.net,c)}</span></div><div><span>Umsatzsteuer</span><span>${eur(i.tax,c)}</span></div><div class="g"><span>${i.credit?'Gutschriftsbetrag':'Zu zahlen'}</span><span>${eur(i.payable??i.gross,c)}</span></div></div>
+  ${i.iban||i.terms?`<div class="pay">${i.iban?`<b>IBAN</b> ${esc(i.iban)}${i.bic?' · BIC '+esc(i.bic):''}<br>`:''}${i.terms?esc(i.terms):''}</div>`:''}`;
+}
+function banner(msg){const b=$('#banner');b.innerHTML=msg;b.hidden=!msg}
+
+async function addFiles(list){
+  if(sample){items=[];sample=false;sel=-1}
+  banner('');
+  for(const f of list){
+    if(!pro&&items.filter(i=>!i.err).length>=FREE){banner(`Die kostenlose Version liest bis zu ${FREE} Rechnungen auf einmal. <a href="#preise">Mit Pro</a> sind es unbegrenzt viele.`);break}
+    try{
+      const buf=await f.arrayBuffer();
+      const isPdf=/\.pdf$/i.test(f.name)||new TextDecoder('latin1').decode(new Uint8Array(buf,0,5))==='%PDF-';
+      const r=isPdf?await xmlFromPDF(buf):parseXML(new TextDecoder('utf-8').decode(buf));
+      r.file=f.name;items.push(r);
+    }catch(e){items.push({file:f.name,err:e.message||'Konnte nicht gelesen werden'})}
+  }
+  items.sort((a,b)=>(a.err?1:0)-(b.err?1:0)||String(a.date||'').localeCompare(String(b.date||'')));
+  sel=items.findIndex(i=>!i.err);render();
+}
+
+const drop=$('#drop'),inp=$('#file');
+inp.addEventListener('change',()=>{addFiles([...inp.files]);inp.value=''});
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inp.click()}});
+['dragenter','dragover'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();if(t==='drop'||e.target===drop)drop.classList.remove('over')}));
+document.addEventListener('drop',e=>{const f=[...(e.dataTransfer?.files||[])];if(f.length)addFiles(f)});
+$('#rows').addEventListener('click',e=>{const tr=e.target.closest('tr[data-n]');if(tr){sel=+tr.dataset.n;render();if(innerWidth<1060)$('#sheet').scrollIntoView({behavior:'smooth',block:'start'})}});
+$('#rows').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-n]');if(tr){sel=+tr.dataset.n;render()}}});
+$('#clear').addEventListener('click',()=>{items=[];sel=-1;sample=false;banner('');render()});
+
+const needPro=()=>{if(pro||sample)return false;banner('Export und Sammeldruck sind Pro-Funktionen. <a href="#preise">Pro für 19 € einmalig</a>.');return true};
+function csv(){
+  const n=v=>v==null?'':(+v).toFixed(2).replace('.',',');
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const head=['Datei','Format','Art','Rechnungsnr','Datum','Fällig','Lieferant','USt-IdNr','Kunde','Netto','USt','Brutto','Zahlbetrag','Währung','IBAN','Referenz'];
+  const rows=items.filter(i=>!i.err).map(i=>{const k=i.credit?-1:1;return[i.file,i.format,i.credit?'Gutschrift':'Rechnung',i.no,dDE(i.date),dDE(i.due),i.seller.name,i.seller.vat,i.buyer.name,n(k*i.net),n(k*i.tax),n(k*i.gross),n(k*(i.payable??i.gross)),i.cur,i.iban,i.ref].map(q).join(';')});
+  return [head.map(q).join(';'),...rows].join('\r\n');
+}
+$('#csv').addEventListener('click',()=>{if(needPro())return;const b=new Blob(['﻿'+csv()],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='e-rechnungen-'+new Date().toISOString().slice(0,7)+'.csv';document.body.appendChild(a);a.click();a.remove();banner('CSV erstellt. Falls kein Download startet, nutze „Tabelle kopieren“ und füge in Excel ein.')});
+$('#copy').addEventListener('click',async()=>{if(needPro())return;try{await navigator.clipboard.writeText(csv().replace(/;/g,'\t').replace(/"/g,''));banner('Tabelle kopiert. In Excel oder Google Sheets einfügen.')}catch(e){banner('Kopieren wurde vom Browser blockiert.')}});
+$('#printall').addEventListener('click',()=>{if(needPro())return;const keep=$('#sheet').innerHTML;$('#sheet').innerHTML=items.filter(i=>!i.err).map(i=>`<div style="page-break-after:always;margin-bottom:40px">${sheetHTML(i)}</div>`).join('');try{print()}catch(e){}setTimeout(()=>{$('#sheet').innerHTML=keep},500)});
+
+/* licence keys: RS-XXXX-XXXX-CCCC, CCCC = checksum of body. Keys are generated with keygen.py */
+const SALT='rs-2026-v1';
+function chk(body){let h=2166136261;for(const ch of SALT+body){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return h.toString(36).toUpperCase().padStart(4,'0').slice(-4)}
+function valid(k){const m=String(k).trim().toUpperCase().match(/^RS-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})$/);return !!m&&chk(m[1]+m[2])===m[3]}
+$('#activate').addEventListener('click',()=>{const k=$('#key').value;if(valid(k)){pro=true;try{localStorage.setItem('rs-pro','1')}catch(e){}$('#licmsg').textContent='Pro ist aktiviert. Danke!';$('#licmsg').style.color='var(--ok)';banner('');render()}else{$('#licmsg').textContent='Dieser Schlüssel ist ungültig. Bitte prüfe die Schreibweise.';$('#licmsg').style.color='var(--red)'}});
+
+/* sample invoices (fictional), built as real XML and run through the same parser */
+const ciiX=(o)=>`<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100"><rsm:ExchangedDocument><ram:ID>${o.no}</ram:ID><ram:TypeCode>${o.type||380}</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">${o.date}</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument><rsm:SupplyChainTradeTransaction>${o.lines.map(l=>`<ram:IncludedSupplyChainTradeLineItem><ram:SpecifiedTradeProduct><ram:Name>${l[0]}</ram:Name></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${l[2]}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement><ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${l[3]}">${l[1]}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery><ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:RateApplicablePercent>${o.rate}</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${(l[1]*l[2]).toFixed(2)}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>`).join('')}<ram:ApplicableHeaderTradeAgreement><ram:BuyerReference>${o.ref||''}</ram:BuyerReference><ram:SellerTradeParty><ram:Name>${o.seller}</ram:Name><ram:PostalTradeAddress><ram:PostcodeCode>${o.zip}</ram:PostcodeCode><ram:LineOne>${o.street}</ram:LineOne><ram:CityName>${o.city}</ram:CityName><ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress><ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${o.vat}</ram:ID></ram:SpecifiedTaxRegistration></ram:SellerTradeParty><ram:BuyerTradeParty><ram:Name>Malerbetrieb Yilmaz</ram:Name></ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement><ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode><ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${o.iban}</ram:IBANID></ram:PayeePartyCreditorFinancialAccount></ram:SpecifiedTradeSettlementPaymentMeans><ram:SpecifiedTradePaymentTerms><ram:Description>${o.terms}</ram:Description><ram:DueDateDateTime><udt:DateTimeString format="102">${o.due}</udt:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms><ram:SpecifiedTradeSettlementHeaderMonetarySummation>${(()=>{const n=o.lines.reduce((s,l)=>s+l[1]*l[2],0),t=Math.round(n*o.rate)/100;return`<ram:LineTotalAmount>${n.toFixed(2)}</ram:LineTotalAmount><ram:TaxBasisTotalAmount>${n.toFixed(2)}</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">${t.toFixed(2)}</ram:TaxTotalAmount><ram:GrandTotalAmount>${(n+t).toFixed(2)}</ram:GrandTotalAmount><ram:DuePayableAmount>${(n+t).toFixed(2)}</ram:DuePayableAmount>`})()}</ram:SpecifiedTradeSettlementHeaderMonetarySummation></ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>`;
+const SAMPLES=[
+ {f:'farben-krause-2611.xml',fmt:'XRechnung',no:'FK-2026-1184',date:'20261103',due:'20261117',seller:'Farbenhandel Krause GmbH',street:'Gewerbering 12',zip:'04109',city:'Leipzig',vat:'DE281234567',iban:'DE02120300000000202051',terms:'Zahlbar innerhalb 14 Tagen ohne Abzug',rate:19,lines:[['Dispersionsfarbe weiß 12,5 l',8,39.9,'C62'],['Abdeckvlies 1 x 25 m',4,18.5,'C62'],['Malerkrepp 50 mm',12,3.2,'C62']]},
+ {f:'geruestbau-lenz.xml',fmt:'XRechnung',no:'2026-0412',date:'20261106',due:'20261206',seller:'Gerüstbau Lenz e.K.',street:'Am Hafen 3',zip:'04179',city:'Leipzig',vat:'DE302345678',iban:'DE12500105170648489890',terms:'Zahlbar bis 06.12.2026',rate:19,lines:[['Fassadengerüst Standzeit',3,180,'WEE'],['Auf- und Abbau',1,420,'LS']]},
+ {f:'nordlicht-hosting-11.pdf',fmt:'ZUGFeRD',no:'NL-88213',date:'20261101',due:'20261115',seller:'Nordlicht Hosting UG',street:'Speicherstraße 8',zip:'20457',city:'Hamburg',vat:'DE318765432',iban:'DE89370400440532013000',terms:'Wird per Lastschrift eingezogen',rate:19,lines:[['Webhosting Business, November',1,14.9,'MON'],['Domain malerei-yilmaz.de',1,1.5,'MON']]},
+ {f:'baeckerei-kunz.xml',fmt:'XRechnung',no:'B-7731',date:'20261114',due:'20261128',seller:'Bäckerei Kunz',street:'Lindenallee 41',zip:'04155',city:'Leipzig',vat:'DE145678901',iban:'DE75512108001245126199',terms:'Zahlbar innerhalb 14 Tagen',rate:7,lines:[['Belegte Brötchen Baustellenfrühstück',24,2.8,'C62'],['Kaffee 2,5 l Thermoskanne',3,9.5,'C62']]},
+ {f:'farben-krause-gutschrift.xml',fmt:'XRechnung',type:381,no:'FK-G-0093',date:'20261118',due:'20261118',seller:'Farbenhandel Krause GmbH',street:'Gewerbering 12',zip:'04109',city:'Leipzig',vat:'DE281234567',iban:'DE02120300000000202051',terms:'Wird mit der nächsten Rechnung verrechnet',rate:19,lines:[['Rückgabe Dispersionsfarbe weiß 12,5 l',2,39.9,'C62']]},
+ {f:'kfz-werkstatt-ozturk.xml',fmt:'XRechnung',no:'W-26-559',date:'20261124',due:'20261208',seller:'Kfz-Werkstatt Öztürk',street:'Torgauer Str. 77',zip:'04318',city:'Leipzig',vat:'DE298877665',iban:'DE44500105175407324931',terms:'Zahlbar innerhalb 14 Tagen ohne Abzug',rate:19,lines:[['Inspektion Transporter',1,189,'LS'],['Bremsbeläge vorn',1,96.4,'SET'],['Arbeitszeit',1.5,78,'HUR']]}
+];
+items=SAMPLES.map(s=>{const r=parseXML(ciiX(s));r.format=s.fmt;r.file=s.f;return r});
+sel=0;render();
+}
+</script>
+</body>
+</html>
